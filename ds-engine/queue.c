@@ -1,0 +1,3 @@
+#include <stdlib.h>
+typedef struct { int* items; size_t front,rear,count,capacity; } IntQueue;
+IntQueue* queue_create(size_t capacity){IntQueue*q=(IntQueue*)calloc(1,sizeof(*q));if(!q)return NULL;q->items=(int*)calloc(capacity,sizeof(int));if(!q->items){free(q);return NULL;}q->capacity=capacity;return q;}int queue_enqueue(IntQueue*q,int v){if(!q||q->count>=q->capacity)return 0;q->items[q->rear]=v;q->rear=(q->rear+1)%q->capacity;q->count++;return 1;}int queue_dequeue(IntQueue*q,int*out){if(!q||q->count==0)return 0;*out=q->items[q->front];q->front=(q->front+1)%q->capacity;q->count--;return 1;}int queue_empty(IntQueue*q){return !q||q->count==0;}void queue_free(IntQueue*q){if(q)free(q->items);free(q);}

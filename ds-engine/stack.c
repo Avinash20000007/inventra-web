@@ -1,0 +1,3 @@
+#include <stdlib.h>
+typedef struct { long* items; size_t size; size_t capacity; } UndoStack;
+UndoStack* stack_create(size_t capacity){UndoStack*s=(UndoStack*)calloc(1,sizeof(*s));if(!s)return NULL;s->items=(long*)malloc(capacity*sizeof(long));if(!s->items){free(s);return NULL;}s->capacity=capacity;return s;}int stack_push(UndoStack*s,long value){if(!s||s->size>=s->capacity)return 0;s->items[s->size++]=value;return 1;}int stack_pop(UndoStack*s,long*out){if(!s||!s->size)return 0;*out=s->items[--s->size];return 1;}int stack_peek(UndoStack*s,long*out){if(!s||!s->size)return 0;*out=s->items[s->size-1];return 1;}int stack_empty(UndoStack*s){return !s||s->size==0;}void stack_free(UndoStack*s){if(s)free(s->items);free(s);}

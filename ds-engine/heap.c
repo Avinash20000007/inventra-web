@@ -1,0 +1,3 @@
+#include <stdlib.h>
+typedef struct { int*items;size_t size,capacity; } IntHeap;
+IntHeap*heap_create(size_t cap,int max){(void)max;IntHeap*h=(IntHeap*)calloc(1,sizeof(*h));if(!h)return NULL;h->items=(int*)malloc(cap*sizeof(int));h->capacity=cap;return h->items?h:NULL;}static void heap_swap(int*a,int*b){int t=*a;*a=*b;*b=t;}int heap_push(IntHeap*h,int v,int max){if(!h||h->size>=h->capacity)return 0;size_t i=h->size++;h->items[i]=v;while(i){size_t p=(i-1)/2;if((max&&h->items[p]>=h->items[i])||(!max&&h->items[p]<=h->items[i]))break;heap_swap(&h->items[p],&h->items[i]);i=p;}return 1;}int heap_peek(IntHeap*h,int*out){if(!h||!h->size)return 0;*out=h->items[0];return 1;}void heap_free(IntHeap*h){if(h)free(h->items);free(h);}

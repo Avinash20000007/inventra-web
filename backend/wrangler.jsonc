@@ -1,0 +1,8 @@
+{
+  "$schema":"node_modules/wrangler/config-schema.json",
+  "name":"inventra-api",
+  "main":"src/index.ts",
+  "compatibility_date":"2026-11-28",
+  "vars":{"AUTH_MODE":"demo","FIREBASE_PROJECT_ID":"inventra-566aa"},
+  "d1_databases":[{"binding":"DB","database_name":"inventra","database_id":"local-inventra"}]
+}

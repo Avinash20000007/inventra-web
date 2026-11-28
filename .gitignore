@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+
+# Build outputs
+frontend/dist/
+dist/
+*.map
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+service-account*.json
+credentials*.json
+firebase-adminsdk*.json
+
+# Local database and runtime state
+.wrangler/
+backend/.wrangler/
+**/.wrangler/
+*.sqlite
+*.sqlite3
+*.db
+
+# Logs and temporary files
+*.log
+logs/
+tmp/
+test-results/
+playwright-report/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/*.local
+
+# Exclude generated native executables and duplicate test WASM artifacts
+*.exe
+*test*.wasm
+*test*.js
+product-layout.js
+product-layout.wasm
+downloaded-inventra.wasm
