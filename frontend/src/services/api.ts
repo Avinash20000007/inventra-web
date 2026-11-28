@@ -1,15 +1,8 @@
-import { getIdToken } from 'firebase/auth'
-import { firebaseAuth } from './firebase'
-
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://127.0.0.1:8787'
 
 export async function api<T=unknown>(path:string, options:RequestInit={}):Promise<T>{
   const headers:Record<string,string>={'Content-Type':'application/json'}
-  if((import.meta.env.VITE_AUTH_MODE as string|undefined)==='firebase'&&firebaseAuth.currentUser){
-    const token=await getIdToken(firebaseAuth.currentUser,true)
-    headers.Authorization=`Bearer ${token}`
-  }
-  const response=await fetch(`${API_BASE}${path}`,{...options,headers:{...headers,...(options.headers as Record<string,string>|undefined)}})
+  const response=await fetch(`${API_BASE}${path}`,{...options,credentials:'include',headers:{...headers,...(options.headers as Record<string,string>|undefined)}})
   let payload:any=null
   try{payload=await response.json()}catch{}
   if(!response.ok||payload?.success===false){

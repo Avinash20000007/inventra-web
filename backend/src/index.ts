@@ -1,13 +1,12 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 interface D1PreparedStatement {bind(...values:any[]):D1PreparedStatement;first<T=unknown>():Promise<T|null>;run():Promise<{meta:{changes:number,last_row_id:number}}>;all<T=unknown>():Promise<{results:T[]}>}
 interface D1Database {prepare(query:string):D1PreparedStatement;batch(statements:D1PreparedStatement[]):Promise<any[]>}
 
 declare global { interface D1Database { prepare(query:string):any; batch(statements:any[]):Promise<any[]> } }
 
-type Env={Bindings:{DB:D1Database;AUTH_MODE?:string;FIREBASE_PROJECT_ID?:string};Variables:{authUser:any}};
+type Env={Bindings:{DB:D1Database;INVENTRA_PASSWORD:string};Variables:{authUser:any}};
 const app=new Hono<Env>();
 app.use('*',cors({
  origin:(origin)=>{
@@ -16,12 +15,20 @@ app.use('*',cors({
   if(origin==='http://localhost:5173'||origin==='http://127.0.0.1:5173')return origin;
   return '';
  },
- allowHeaders:['Content-Type','Authorization'],allowMethods:['GET','POST','PATCH','DELETE','OPTIONS'],maxAge:86400,
+ allowHeaders:['Content-Type','Authorization'],allowMethods:['GET','POST','PATCH','DELETE','OPTIONS'],credentials:true,maxAge:86400,
 }));
 const ok=(c:any,data:any,status=200)=>c.json({success:true,data},status);
 const bad=(c:any,message:string,status=400)=>c.json({success:false,error:{code:'VALIDATION_ERROR',message}},status);
 
-app.get('/api/health',c=>ok(c,{service:'INVENTRA API',mode:'local/demo'}));
+const SESSION_COOKIE='inventra_session';
+const timingSafePasswordMatch=(a:string,b:string)=>{if(a.length!==b.length)return false;let mismatch=0;for(let i=0;i<a.length;i++)mismatch|=a.charCodeAt(i)^b.charCodeAt(i);return mismatch===0};
+const cookieSession=(c:any)=>((c.req.header('Cookie')||'').split(';').map((x:string)=>x.trim()).find((x:string)=>x.startsWith(SESSION_COOKIE+'='))||'').slice(SESSION_COOKIE.length+1);
+
+app.post('/api/auth/login',async(c)=>{const b=await c.req.json<any>();const password=typeof b.password==='string'?b.password:'';const configured=c.env.INVENTRA_PASSWORD||'';if(!configured)return c.json({success:false,error:{code:'SERVER_CONFIGURATION',message:'Worker password secret is not configured'}},503);if(!timingSafePasswordMatch(password,configured))return c.json({success:false,error:{code:'INVALID_PASSWORD',message:'Invalid password'}},401);const nonce=crypto.randomUUID();const expires=new Date(Date.now()+12*60*60*1000).toUTCString();c.header('Set-Cookie',`${SESSION_COOKIE}=${nonce}; HttpOnly; Secure; SameSite=None; Path=/; Expires=${expires}`);await c.env.DB.prepare('CREATE TABLE IF NOT EXISTS auth_sessions(token TEXT PRIMARY KEY,created_at TEXT DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL)').run();await c.env.DB.prepare('INSERT OR REPLACE INTO auth_sessions(token,expires_at) VALUES(?,?)').bind(nonce,new Date(Date.now()+12*60*60*1000).toISOString()).run();return ok(c,{authenticated:true})});
+app.get('/api/auth/session',async(c)=>{const token=cookieSession(c);if(!token)return ok(c,{authenticated:false});const session=await c.env.DB.prepare('SELECT token FROM auth_sessions WHERE token=? AND expires_at>?').bind(token,new Date().toISOString()).first<{token:string}>();return ok(c,{authenticated:!!session})});
+app.post('/api/auth/logout',async(c)=>{const token=cookieSession(c);if(token)await c.env.DB.prepare('DELETE FROM auth_sessions WHERE token=?').bind(token).run();c.header('Set-Cookie',`${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=0`);return ok(c,{authenticated:false})});
+app.use('/api/*',async(c,next)=>{if(c.req.path.startsWith('/api/auth/')||c.req.path==='\/api\/health')return next();const token=cookieSession(c);if(!token)return c.json({success:false,error:{code:'UNAUTHENTICATED',message:'Please sign in'}},401);const session=await c.env.DB.prepare('SELECT token FROM auth_sessions WHERE token=? AND expires_at>?').bind(token,new Date().toISOString()).first<{token:string}>();if(!session)return c.json({success:false,error:{code:'SESSION_EXPIRED',message:'Your session has expired'}},401);return next()});
+app.get('/api/health',c=>ok(c,{service:'INVENTRA API',mode:'password-session'}));
 app.get('/api/dashboard',async c=>{const db=c.env.DB;const [products,stock,value,low,out] = await Promise.all([db.prepare('SELECT COUNT(*) n FROM products').first<{n:number}>(),db.prepare('SELECT COALESCE(SUM(quantity),0) n FROM products').first<{n:number}>(),db.prepare('SELECT COALESCE(SUM(quantity*purchase_price_paise),0) n FROM products').first<{n:number}>(),db.prepare('SELECT COUNT(*) n FROM products WHERE quantity>0 AND quantity<=reorder_threshold').first<{n:number}>(),db.prepare('SELECT COUNT(*) n FROM products WHERE quantity=0').first<{n:number}>()]);return ok(c,{totalProducts:products?.n||0,totalStock:stock?.n||0,inventoryValue:value?.n||0,lowStock:low?.n||0,outOfStock:out?.n||0});});
 app.get('/api/products',async c=>{const db=c.env.DB;const page=Math.max(1,Number(c.req.query('page')||1));const limit=Math.min(100,Math.max(1,Number(c.req.query('limit')||25)));const search=(c.req.query('search')||'').trim();const offset=(page-1)*limit;let stmt=db.prepare('SELECT p.*,c.name category,s.name supplier,w.name warehouse FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN suppliers s ON s.id=p.supplier_id LEFT JOIN warehouses w ON w.id=p.warehouse_id ORDER BY p.id LIMIT ? OFFSET ?');if(search)stmt=db.prepare('SELECT p.*,c.name category,s.name supplier,w.name warehouse FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN suppliers s ON s.id=p.supplier_id LEFT JOIN warehouses w ON w.id=p.warehouse_id WHERE p.name LIKE ? OR p.sku LIKE ? OR p.barcode LIKE ? ORDER BY p.id LIMIT ? OFFSET ?').bind(`%${search}%`,`%${search}%`,`%${search}%`,limit,offset);else stmt=stmt.bind(limit,offset);const rows=await stmt.all();return ok(c,{items:rows.results,page,limit})});
 app.get('/api/products/:id',async c=>{const r=await c.env.DB.prepare('SELECT * FROM products WHERE id=?').bind(c.req.param('id')).first();if(!r)return bad(c,'Product not found',404);return ok(c,r)});
@@ -56,38 +63,5 @@ app.delete('/api/customers/:id',async c=>{try{const r=await c.env.DB.prepare('DE
 app.post('/api/warehouses',async c=>{const b=await c.req.json<any>();if(!b.name?.trim())return bad(c,'Warehouse name is required');const r=await c.env.DB.prepare('INSERT INTO warehouses(name,location) VALUES(?,?)').bind(b.name.trim(),b.location||null).run();return ok(c,{id:r.meta.last_row_id},201)});
 app.patch('/api/warehouses/:id',async c=>{const b=await c.req.json<any>();if(!b.name?.trim())return bad(c,'Warehouse name is required');const r=await c.env.DB.prepare('UPDATE warehouses SET name=?,location=? WHERE id=?').bind(b.name.trim(),b.location||null,c.req.param('id')).run();if(!r.meta.changes)return bad(c,'Warehouse not found',404);return ok(c,{id:Number(c.req.param('id'))})});
 app.delete('/api/warehouses/:id',async c=>{try{const r=await c.env.DB.prepare('DELETE FROM warehouses WHERE id=?').bind(c.req.param('id')).run();if(!r.meta.changes)return bad(c,'Warehouse not found',404);return ok(c,{deleted:true})}catch{return bad(c,'Warehouse is in use',409)}});
-
-const firebaseJwks=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
-async function authenticatedUser(c:any){
- const mode=c.env?.AUTH_MODE||'demo';
- if(mode==='demo')return {uid:'local-demo',email:'',role:'STAFF',demo:true};
- const authorization=c.req.header('Authorization')||'';
- if(!authorization.startsWith('Bearer '))return null;
- try{
-  const projectId=c.env?.FIREBASE_PROJECT_ID||'inventra-566aa';
-  const {payload}=await jwtVerify(authorization.slice(7).trim(),firebaseJwks,{issuer:`https://securetoken.google.com/${projectId}`,audience:projectId});
-  if(typeof payload.sub!=='string')return null;
-  const record=await c.env.DB.prepare('SELECT r.name role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.firebase_uid=?').bind(payload.sub).first<{role:string}>();
-  if(!record?.role)return null;
-  if(record.role!=='ADMIN'&&record.role!=='MANAGER'&&record.role!=='STAFF')return null;
-  const role=record.role;
-  return {uid:payload.sub,email:typeof payload.email==='string'?payload.email:'',role,demo:false};
- }catch{return null}
-}
-app.use('/api/*', async (c, next) => {
- if ((c.env?.AUTH_MODE || 'demo') === 'demo') {
-  if (c.req.path === '/api/health') return next();
- }
- if ((c.env?.AUTH_MODE || 'demo') !== 'demo') {
-  if (c.req.path === '/api/health') return next();
-  const authorization = c.req.header('Authorization') || '';
-  if (!authorization.startsWith('Bearer ')) return c.json({success:false,error:{code:'UNAUTHENTICATED',message:'A valid Firebase ID token is required'}},401);
-  const user = await authenticatedUser(c);
-  if (!user) return c.json({success:false,error:{code:'UNAUTHENTICATED',message:'Firebase ID token verification failed'}},401);
-  if (['POST','PATCH','DELETE'].includes(c.req.method) && user.role === 'STAFF') return c.json({success:false,error:{code:'FORBIDDEN',message:'This operation requires MANAGER or ADMIN permission'}},403);
-  c.set('authUser',user);
- }
- return next();
-});
 
 export default app;

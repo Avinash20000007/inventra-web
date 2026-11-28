@@ -10,8 +10,7 @@
     "test": "wrangler deploy --dry-run"
   },
   "dependencies": {
-    "hono": "^4.13.23",
-    "jose": "^6.2.18"
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251128.0",

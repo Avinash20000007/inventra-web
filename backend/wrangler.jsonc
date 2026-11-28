@@ -3,7 +3,5 @@
   "name":"inventra-api",
   "main":"src/index.ts",
   "compatibility_date":"2026-11-28",
-  "vars":{"AUTH_MODE":"firebase","FIREBASE_PROJECT_ID":"inventra-566aa"},
-  "d1_databases":[{"binding":"DB","database_name":"inventra-db","database_id":"b592a3ab-f665-4fe5-99c7-58faf08a64c7"}],
-  "env":{"local":{"vars":{"AUTH_MODE":"demo","FIREBASE_PROJECT_ID":"inventra-566aa"},"d1_databases":[{"binding":"DB","database_name":"inventra-db","database_id":"b592a3ab-f665-4fe5-99c7-58faf08a64c7"}]}}
+  "d1_databases":[{"binding":"DB","database_name":"inventra-db","database_id":"b592a3ab-f665-4fe5-99c7-58faf08a64c7"}]
 }
