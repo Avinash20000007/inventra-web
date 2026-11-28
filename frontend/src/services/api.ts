@@ -1,15 +1,52 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://127.0.0.1:8787'
+const STORAGE='inventra-browser-demo-v1'
+
+type DemoState={products:any[];categories:any[];suppliers:any[];customers:any[];warehouses:any[];purchases:any[];sales:any[];orders:any[];stockMovements:any[]}
+
+const seed:DemoState={
+ products:[
+ {id:1,sku:'ESP32-001',name:'ESP32 Dev Module',description:'',category_id:1,category:'Microcontrollers',brand:'Espressif',supplier_id:1,supplier:'CircuitHub Electronics',warehouse_id:1,warehouse:'Main Warehouse',purchase_price_paise:62000,selling_price_paise:89900,quantity:48,reserved_quantity:0,reorder_threshold:15,max_stock:100,unit:'piece',gst_percent:18,barcode:'890000000001',status:'ACTIVE'},
+ {id:2,sku:'ARDUINO-UNO',name:'Arduino UNO R3',description:'',category_id:1,category:'Microcontrollers',brand:'Arduino',supplier_id:1,supplier:'CircuitHub Electronics',warehouse_id:1,warehouse:'Main Warehouse',purchase_price_paise:125000,selling_price_paise:169900,quantity:12,reserved_quantity:0,reorder_threshold:20,max_stock:80,unit:'piece',gst_percent:18,barcode:'890000000002',status:'ACTIVE'},
+ {id:3,sku:'ESP8266-NM',name:'ESP8266 NodeMCU',description:'',category_id:1,category:'Microcontrollers',brand:'Espressif',supplier_id:1,supplier:'CircuitHub Electronics',warehouse_id:2,warehouse:'East Depot',purchase_price_paise:42000,selling_price_paise:64900,quantity:34,reserved_quantity:0,reorder_threshold:12,max_stock:90,unit:'piece',gst_percent:18,barcode:'890000000003',status:'ACTIVE'},
+ {id:4,sku:'MPU6050',name:'MPU6050 Sensor',description:'',category_id:2,category:'Sensors',brand:'Generic',supplier_id:2,supplier:'Maker Components',warehouse_id:2,warehouse:'East Depot',purchase_price_paise:28000,selling_price_paise:45000,quantity:8,reserved_quantity:0,reorder_threshold:10,max_stock:70,unit:'piece',gst_percent:18,barcode:'890000000004',status:'ACTIVE'},
+ {id:5,sku:'DHT11',name:'DHT11 Temperature Sensor',description:'',category_id:2,category:'Sensors',brand:'Generic',supplier_id:2,supplier:'Maker Components',warehouse_id:1,warehouse:'Main Warehouse',purchase_price_paise:15000,selling_price_paise:29900,quantity:64,reserved_quantity:0,reorder_threshold:15,max_stock:120,unit:'piece',gst_percent:18,barcode:'890000000005',status:'ACTIVE'},
+ {id:6,sku:'HCSR04',name:'HC-SR04 Ultrasonic',description:'',category_id:2,category:'Sensors',brand:'Generic',supplier_id:2,supplier:'Maker Components',warehouse_id:3,warehouse:'West Hub',purchase_price_paise:48000,selling_price_paise:75000,quantity:0,reserved_quantity:0,reorder_threshold:12,max_stock:60,unit:'piece',gst_percent:18,barcode:'890000000006',status:'ACTIVE'},
+ ],
+ categories:[{id:1,name:'Microcontrollers'},{id:2,name:'Sensors'},{id:3,name:'Modules'},{id:4,name:'Displays'}],
+ suppliers:[{id:1,name:'CircuitHub Electronics',email:'sales@circuithub.example',phone:'',status:'ACTIVE',lead_time_days:5},{id:2,name:'Maker Components',email:'orders@maker.example',phone:'',status:'ACTIVE',lead_time_days:7}],
+ customers:[{id:1,name:'Walk-in Customer',email:'walkin@local.example',phone:'',outstanding_paise:0},{id:2,name:'Academic Lab',email:'lab@local.example',phone:'',outstanding_paise:0}],
+ warehouses:[{id:1,name:'Main Warehouse',location:'Central'},{id:2,name:'East Depot',location:'East'},{id:3,name:'West Hub',location:'West'}],
+ purchases:[],sales:[],orders:[],stockMovements:[]
+}
+
+function load():DemoState{try{return JSON.parse(localStorage.getItem(STORAGE)||'') as DemoState}catch{return seed}}
+function save(state:DemoState){localStorage.setItem(STORAGE,JSON.stringify(state))}
 
 export async function api<T=unknown>(path:string, options:RequestInit={}):Promise<T>{
-  const headers:Record<string,string>={'Content-Type':'application/json'}
-  const response=await fetch(`${API_BASE}${path}`,{...options,credentials:'include',headers:{...headers,...(options.headers as Record<string,string>|undefined)}})
-  let payload:any=null
-  try{payload=await response.json()}catch{}
-  if(!response.ok||payload?.success===false){
-    const message=payload?.error?.message||payload?.message||`Request failed (${response.status})`
-    throw new Error(message)
-  }
-  return payload?.data as T
+ const state=load();const method=(options.method||'GET').toUpperCase();let body:any=null;try{body=options.body?JSON.parse(String(options.body)):null}catch{}
+ const ok=(data:any):T=>data as T
+
+ if(path.startsWith('/api/dashboard')){const products=state.products.filter(p=>p.status==='ACTIVE');const totalStock=products.reduce((n,p)=>n+p.quantity,0);const inventoryValue=products.reduce((n,p)=>n+p.quantity*p.purchase_price_paise,0);const lowStock=products.filter(p=>p.quantity>0&&p.quantity<=p.reorder_threshold).length;const outOfStock=products.filter(p=>p.quantity===0).length;return ok({totalProducts:products.length,totalStock,inventoryValue,lowStock,outOfStock})}
+ if(path.startsWith('/api/products')){
+  const parts=path.split('?')[0].split('/').filter(Boolean);const id=parts[2]?Number(parts[2]):null
+  if(method==='POST'){if(state.products.some(p=>p.sku===body.sku||body.barcode&&p.barcode===body.barcode))throw new Error('Duplicate SKU or barcode');const p={...body,id:Math.max(0,...state.products.map(x=>x.id))+1,status:'ACTIVE',reserved_quantity:0,category:state.categories.find(c=>c.id===Number(body.category_id))?.name||'',supplier:state.suppliers.find(s=>s.id===Number(body.supplier_id))?.name||'',warehouse:state.warehouses.find(w=>w.id===Number(body.warehouse_id))?.name||''};state.products.push(p);save(state);return ok(p)}
+  if(method==='PATCH'&&id){const i=state.products.findIndex(p=>p.id===id);if(i<0)throw new Error('Product not found');state.products[i]={...state.products[i],...body,category:state.categories.find(c=>c.id===Number(body.category_id))?.name||state.products[i].category,supplier:state.suppliers.find(s=>s.id===Number(body.supplier_id))?.name||state.products[i].supplier,warehouse:state.warehouses.find(w=>w.id===Number(body.warehouse_id))?.name||state.products[i].warehouse};save(state);return ok(state.products[i])}
+  if(method==='DELETE'&&id){const p=state.products.find(x=>x.id===id);if(p)p.status='ARCHIVED';save(state);return ok({archived:true})}
+  if(id){const p=state.products.find(x=>x.id===id);if(!p)throw new Error('Product not found');return ok(p)}
+  const search=new URLSearchParams(path.split('?')[1]||'').get('search')||'';const items=state.products.filter(p=>p.status==='ACTIVE').filter(p=>!search||`${p.name} ${p.sku} ${p.barcode||''}`.toLowerCase().includes(search.toLowerCase()));return ok({items,page:1,limit:100})
+ }
+ if(path.startsWith('/api/categories')){if(method==='POST'){if(state.categories.some(c=>c.name===body.name))throw new Error('Category already exists');const c={id:Math.max(0,...state.categories.map(x=>x.id))+1,name:body.name};state.categories.push(c);save(state);return ok(c)}if(method==='PATCH'){const c=state.categories.find(x=>x.id===Number(path.split('/').pop()));if(!c)throw new Error('Category not found');c.name=body.name;save(state);return ok(c)}if(method==='DELETE'){const id=Number(path.split('/').pop());state.categories=state.categories.filter(c=>c.id!==id);save(state);return ok({deleted:true})}return ok(state.categories)}
+ if(path.startsWith('/api/suppliers')){if(method==='POST'){const c={id:Math.max(0,...state.suppliers.map(x=>x.id))+1,...body};state.suppliers.push(c);save(state);return ok(c)}if(method==='PATCH'){const c=state.suppliers.find(x=>x.id===Number(path.split('/').pop()));if(!c)throw new Error('Supplier not found');Object.assign(c,body);save(state);return ok(c)}if(method==='DELETE'){const id=Number(path.split('/').pop());state.suppliers=state.suppliers.filter(c=>c.id!==id);save(state);return ok({deleted:true})}return ok(state.suppliers)}
+ if(path.startsWith('/api/customers')){if(method==='POST'){const c={id:Math.max(0,...state.customers.map(x=>x.id))+1,...body};state.customers.push(c);save(state);return ok(c)}if(method==='PATCH'){const c=state.customers.find(x=>x.id===Number(path.split('/').pop()));if(!c)throw new Error('Customer not found');Object.assign(c,body);save(state);return ok(c)}if(method==='DELETE'){const id=Number(path.split('/').pop());state.customers=state.customers.filter(c=>c.id!==id);save(state);return ok({deleted:true})}return ok(state.customers)}
+ if(path.startsWith('/api/warehouses')){if(method==='POST'){const c={id:Math.max(0,...state.warehouses.map(x=>x.id))+1,...body};state.warehouses.push(c);save(state);return ok(c)}if(method==='PATCH'){const c=state.warehouses.find(x=>x.id===Number(path.split('/').pop()));if(!c)throw new Error('Warehouse not found');Object.assign(c,body);save(state);return ok(c)}if(method==='DELETE'){const id=Number(path.split('/').pop());state.warehouses=state.warehouses.filter(c=>c.id!==id);save(state);return ok({deleted:true})}return ok(state.warehouses)}
+ if(path==='/api/stock/adjust'){}
+ if(path.startsWith('/api/stock/adjust')&&method==='POST'){const p=state.products.find(x=>x.id===body.product_id);if(!p)throw new Error('Product not found');if(p.quantity+body.quantity<0)throw new Error('Adjustment would create negative stock');p.quantity+=body.quantity;state.stockMovements.unshift({id:state.stockMovements.length+1,product_id:p.id,movement_type:'ADJUSTMENT',quantity:body.quantity,note:body.note,created_at:new Date().toISOString()});save(state);return ok({quantity:p.quantity})}
+ if(path.startsWith('/api/stock/transfer')&&method==='POST'){const p=state.products.find(x=>x.id===body.product_id);if(!p||p.quantity<body.quantity)throw new Error('Insufficient source stock');p.quantity-=body.quantity;save(state);return ok({transferred:body.quantity})}
+ if(path.startsWith('/api/purchases')){if(method==='POST'){const item=body.items?.[0];const p=state.products.find(x=>x.id===item?.product_id);if(body.confirmed&&p)p.quantity+=item.quantity;const row={id:state.purchases.length+1,invoice_no:body.invoice_no||`PO-${Date.now()}`,status:body.confirmed?'RECEIVED':'DRAFT',total_paise:body.items?.reduce((n:number,i:any)=>n+i.quantity*i.unit_price_paise,0)||0,created_at:new Date().toISOString()};state.purchases.unshift(row);save(state);return ok(row)}return ok(state.purchases)}
+ if(path.startsWith('/api/sales')){if(method==='POST'){const item=body.items?.[0];const p=state.products.find(x=>x.id===item?.product_id);if(!p||p.quantity<item.quantity)throw new Error('Insufficient stock');p.quantity-=item.quantity;const subtotal=item.quantity*item.unit_price_paise;const discount=body.discount_paise||0;const gst=Math.round((subtotal-discount)*18/100);const row={id:state.sales.length+1,invoice_no:body.invoice_no||`INV-${Date.now()}`,status:'CONFIRMED',subtotal_paise:subtotal,discount_paise:discount,gst_paise:gst,total_paise:subtotal-discount+gst,created_at:new Date().toISOString()};state.sales.unshift(row);save(state);return ok(row)}return ok(state.sales)}
+ if(path.startsWith('/api/alerts'))return ok(state.products.filter(p=>p.status==='ACTIVE'&&p.quantity<=p.reorder_threshold).map(p=>({...p,alert_type:p.quantity===0?'OUT_OF_STOCK':'LOW_STOCK'})))
+ if(path.startsWith('/api/transactions'))return ok(state.stockMovements)
+ if(path.startsWith('/api/reports'))return ok({inventory:state.products,alerts:[]})
+ throw new Error(`Unsupported local demo operation: ${path}`)
 }
 
 export type ProductRow={id:number;sku:string;name:string;description?:string;category_id?:number;category?:string;brand?:string;supplier_id?:number;supplier?:string;warehouse_id?:number;warehouse?:string;purchase_price_paise:number;selling_price_paise:number;quantity:number;reserved_quantity:number;reorder_threshold:number;max_stock:number;unit:string;gst_percent:number;barcode?:string;status:string}
