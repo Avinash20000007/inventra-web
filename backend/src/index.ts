@@ -9,7 +9,15 @@ declare global { interface D1Database { prepare(query:string):any; batch(stateme
 
 type Env={Bindings:{DB:D1Database;AUTH_MODE?:string;FIREBASE_PROJECT_ID?:string};Variables:{authUser:any}};
 const app=new Hono<Env>();
-app.use('*',cors({origin:'*',allowHeaders:['Content-Type','Authorization'],allowMethods:['GET','POST','PATCH','DELETE','OPTIONS']}));
+app.use('*',cors({
+ origin:(origin)=>{
+  if(origin==='https://inventra-web-1si.pages.dev'||origin==='https://6695d854.inventra-web-1si.pages.dev')return origin;
+  if(origin?.endsWith('.inventra-web-1si.pages.dev'))return origin;
+  if(origin==='http://localhost:5173'||origin==='http://127.0.0.1:5173')return origin;
+  return '';
+ },
+ allowHeaders:['Content-Type','Authorization'],allowMethods:['GET','POST','PATCH','DELETE','OPTIONS'],maxAge:86400,
+}));
 const ok=(c:any,data:any,status=200)=>c.json({success:true,data},status);
 const bad=(c:any,message:string,status=400)=>c.json({success:false,error:{code:'VALIDATION_ERROR',message}},status);
 
@@ -60,18 +68,25 @@ async function authenticatedUser(c:any){
   const {payload}=await jwtVerify(authorization.slice(7).trim(),firebaseJwks,{issuer:`https://securetoken.google.com/${projectId}`,audience:projectId});
   if(typeof payload.sub!=='string')return null;
   const record=await c.env.DB.prepare('SELECT r.name role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.firebase_uid=?').bind(payload.sub).first<{role:string}>();
-  const role=record?.role==='ADMIN'||record?.role==='MANAGER'?record.role:'STAFF';
+  if(!record?.role)return null;
+  if(record.role!=='ADMIN'&&record.role!=='MANAGER'&&record.role!=='STAFF')return null;
+  const role=record.role;
   return {uid:payload.sub,email:typeof payload.email==='string'?payload.email:'',role,demo:false};
  }catch{return null}
 }
 app.use('/api/*', async (c, next) => {
- if ((c.env?.AUTH_MODE || 'demo') === 'demo' || c.req.path === '/api/health') return next();
- const authorization = c.req.header('Authorization') || '';
- if (!authorization.startsWith('Bearer ')) return c.json({success:false,error:{code:'UNAUTHENTICATED',message:'A valid Firebase ID token is required'}},401);
- const user = await authenticatedUser(c);
- if (!user) return c.json({success:false,error:{code:'UNAUTHENTICATED',message:'Firebase ID token verification failed'}},401);
- if (['POST','PATCH','DELETE'].includes(c.req.method) && user.role === 'STAFF') return c.json({success:false,error:{code:'FORBIDDEN',message:'This operation requires MANAGER or ADMIN permission'}},403);
- c.set('authUser',user);
+ if ((c.env?.AUTH_MODE || 'demo') === 'demo') {
+  if (c.req.path === '/api/health') return next();
+ }
+ if ((c.env?.AUTH_MODE || 'demo') !== 'demo') {
+  if (c.req.path === '/api/health') return next();
+  const authorization = c.req.header('Authorization') || '';
+  if (!authorization.startsWith('Bearer ')) return c.json({success:false,error:{code:'UNAUTHENTICATED',message:'A valid Firebase ID token is required'}},401);
+  const user = await authenticatedUser(c);
+  if (!user) return c.json({success:false,error:{code:'UNAUTHENTICATED',message:'Firebase ID token verification failed'}},401);
+  if (['POST','PATCH','DELETE'].includes(c.req.method) && user.role === 'STAFF') return c.json({success:false,error:{code:'FORBIDDEN',message:'This operation requires MANAGER or ADMIN permission'}},403);
+  c.set('authUser',user);
+ }
  return next();
 });
 
